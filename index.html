@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crop Disease Identifier</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Inter font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Simple spinner */
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 32px;
+            height: 32px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-2xl bg-white rounded-xl shadow-lg p-6 md:p-10">
+        <header class="mb-6 text-center">
+            <h1 class="text-3xl font-bold text-gray-800">Crop Disease Identifier</h1>
+            <p class="text-gray-500 mt-2">Upload a leaf image and ask the AI to identify potential diseases.</p>
+        </header>
+        
+        <div id="app" class="space-y-6">
+            
+            <!-- Image Upload -->
+            <div>
+                <label for="image-upload" class="block text-sm font-medium text-gray-700 mb-2">1. Upload Leaf Image</label>
+                <label for="image-upload" class="group cursor-pointer flex justify-center w-full px-6 pt-5 pb-6 border-2 border-gray-300 border-dashed rounded-lg hover:border-blue-500 transition-colors">
+                    <div id="image-dropzone" class="space-y-1 text-center">
+                        <svg class="mx-auto h-12 w-12 text-gray-400 group-hover:text-blue-500" stroke="currentColor" fill="none" viewBox="0 0 48 48" aria-hidden="true">
+                            <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+                        </svg>
+                        <div class="flex text-sm text-gray-600">
+                            <span class="relative bg-white rounded-md font-medium text-blue-600 group-hover:text-blue-700">
+                                <span>Upload a file</span>
+                                <input id="image-upload" name="image-upload" type="file" class="sr-only" accept="image/png, image/jpeg, image/jpg">
+                            </span>
+                            <p class="pl-1">or drag and drop</p>
+                        </div>
+                        <p class="text-xs text-gray-500">PNG, JPG up to 10MB</p>
+                    </div>
+                    <img id="image-preview" src="" alt="Image preview" class="hidden h-48 w-auto rounded-md object-contain"/>
+                </label>
+            </div>
+
+            <!-- Text Prompt -->
+            <div>
+                <label for="prompt" class="block text-sm font-medium text-gray-700">2. Enter Your Prompt</label>
+                <div class="mt-1">
+                    <input type="text" name="prompt" id="prompt" class="shadow-sm focus:ring-blue-500 focus:border-blue-500 block w-full sm:text-sm border-gray-300 rounded-md p-3" value="Identify the disease in this tomato leaf.">
+                </div>
+            </div>
+
+            <!-- Submit Button -->
+            <button id="submit-btn" class="w-full flex justify-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-all">
+                <span id="submit-text">Identify Disease</span>
+                <div id="submit-loader" class="loader hidden"></div>
+            </button>
+
+            <!-- Error Message -->
+            <div id="error-box" class="hidden p-4 bg-red-50 border border-red-200 rounded-lg">
+                <p class="text-sm font-medium text-red-700" id="error-message"></p>
+            </div>
+
+            <!-- Results Section -->
+            <div id="results-box" class="hidden space-y-4 pt-4 border-t border-gray-200">
+                <div>
+                    <h3 class="text-lg font-semibold text-gray-900">AI Analysis:</h3>
+                    <p id="disease-name" class="mt-1 text-gray-700 prose"></p>
+                </div>
+                <div>
+                    <h3 class="text-lg font-semibold text-gray-900">Cure & Prevention Suggestions:</h3>
+                    <div id="cure-suggestions" class="mt-1 text-gray-700 prose prose-sm"></div>
+                </div>
+                <div>
+                    <h3 class="text-xs font-semibold text-gray-600 uppercase tracking-wide">Sources:</h3>
+                    <div id="sources" class="mt-1 text-sm text-gray-500 space-y-1"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        // --- DOM Elements ---
+        const imageUpload = document.getElementById('image-upload');
+        const imageDropzone = document.getElementById('image-dropzone');
+        const imagePreview = document.getElementById('image-preview');
+        const promptInput = document.getElementById('prompt');
+        const submitBtn = document.getElementById('submit-btn');
+        const submitText = document.getElementById('submit-text');
+        const submitLoader = document.getElementById('submit-loader');
+        const errorBox = document.getElementById('error-box');
+        const errorMessage = document.getElementById('error-message');
+        const resultsBox = document.getElementById('results-box');
+        const diseaseName = document.getElementById('disease-name');
+        const cureSuggestions = document.getElementById('cure-suggestions');
+        const sourcesEl = document.getElementById('sources');
+
+        // --- Global State ---
+        let globalImageBase64 = null;
+        let globalMimeType = null;
+        
+        // --- API Configuration ---
+        const apiKey = "AIzaSyDZ13T-71uY5R5VlPZYbHGIkeR_CvoBelg"; // API key is handled by the environment
+        const genAIApiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+        // --- Event Listeners ---
+        imageUpload.addEventListener('change', handleImageChange);
+        submitBtn.addEventListener('click', handleSubmit);
+
+        /**
+         * Handles the image file selection, reads the file, and displays a preview.
+         */
+        function handleImageChange(event) {
+            const file = event.target.files[0];
+            if (!file) {
+                globalImageBase64 = null;
+                globalMimeType = null;
+                imagePreview.classList.add('hidden');
+                imageDropzone.classList.remove('hidden');
+                return;
+            }
+
+            // Check file type
+            if (!file.type.startsWith('image/')) {
+                showError('Please upload a valid image file (PNG, JPG).');
+                return;
+            }
+
+            globalMimeType = file.type;
+            const reader = new FileReader();
+            
+            reader.onload = (e) => {
+                const dataUrl = e.target.result;
+                imagePreview.src = dataUrl;
+                imagePreview.classList.remove('hidden');
+                imageDropzone.classList.add('hidden');
+                
+                // Store base64 data *without* the prefix
+                globalImageBase64 = dataUrl.split(',')[1];
+                hideError(); // Hide error if one was showing
+            };
+
+            reader.onerror = () => {
+                showError('Failed to read the image file.');
+                globalImageBase64 = null;
+                globalMimeType = null;
+            };
+            
+            reader.readAsDataURL(file);
+        }
+
+        /**
+         * Main function to handle the form submission.
+         */
+        async function handleSubmit() {
+            const promptText = promptInput.value;
+
+            // --- Validation ---
+            if (!globalImageBase64) {
+                showError('Please upload an image first.');
+                return;
+            }
+            if (!promptText) {
+                showError('Please enter a prompt.');
+                return;
+            }
+
+            setLoadingState(true);
+            hideError();
+            resultsBox.classList.add('hidden');
+
+            try {
+                // --- Step 1: Identify Disease ---
+                const identificationPrompt = `You are a plant pathologist. Analyze this image based on the user's prompt.
+User Prompt: "${promptText}"
+Identify the plant and any visible disease. Respond with a concise, one-paragraph summary. If the plant appears healthy, state that.`;
+                
+                const idResponse = await identifyDisease(identificationPrompt, globalImageBase64, globalMimeType);
+                const identifiedDiseaseText = idResponse.text;
+                diseaseName.textContent = identifiedDiseaseText;
+                resultsBox.classList.remove('hidden'); // Show results box now
+
+                // --- Step 2: Get Cure Suggestions ---
+                // We send the *first* AI's output to the *second* AI call for suggestions
+                const curePrompt = `A plant analysis returned the following result: "${identifiedDiseaseText}".
+Based on this result, what are the common symptoms, cure suggestions, and prevention methods?
+Provide a practical, bulleted-list summary for a home gardener. 
+If the analysis indicated the plant is "healthy", just respond with "No action needed. The plant appears healthy!"`;
+
+                await getCureInfo(curePrompt);
+                
+            } catch (error) {
+                console.error('Error during API call:', error);
+                showError(error.message || 'An unknown error occurred.');
+            } finally {
+                setLoadingState(false);
+            }
+        }
+
+        /**
+         * Call 1: Send image and prompt to Gemini for identification.
+         */
+        async function identifyDisease(prompt, base64ImageData, mimeType) {
+            const payload = {
+                contents: [
+                    {
+                        role: "user",
+                        parts: [
+                            { text: prompt },
+                            {
+                                inlineData: {
+                                    mimeType: mimeType,
+                                    data: base64ImageData
+                                }
+                            }
+                        ]
+                    }
+                ],
+                // Configuration for a more factual response
+                generationConfig: {
+                    temperature: 0.2,
+                    topP: 0.8,
+                    topK: 10
+                }
+            };
+            
+            const apiResponse = await fetchWithBackoff(genAIApiUrl, payload);
+            const text = apiResponse.candidates?.[0]?.content?.parts?.[0]?.text;
+            
+            if (!text) {
+                throw new Error('No valid identification response from AI.');
+            }
+            
+            return { text };
+        }
+
+        /**
+         * Call 2: Send text prompt to Gemini (with search) for cure info.
+         */
+        async function getCureInfo(prompt) {
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                tools: [{ "google_search": {} }], // Enable Google Search grounding
+            };
+
+            const apiResponse = await fetchWithBackoff(genAIApiUrl, payload);
+            const candidate = apiResponse.candidates?.[0];
+            const text = candidate?.content?.parts?.[0]?.text;
+            
+            if (!text) {
+                cureSuggestions.textContent = 'Could not find cure suggestions.';
+                return;
+            }
+            
+            // Format text with line breaks (simple version)
+            cureSuggestions.innerHTML = text.replace(/\n/g, '<br>');
+
+            // --- Display Sources ---
+            sourcesEl.innerHTML = ''; // Clear old sources
+            const groundingMetadata = candidate?.groundingMetadata;
+            if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                const sources = groundingMetadata.groundingAttributions
+                    .map(attr => attr.web)
+                    .filter(web => web && web.uri && web.title); // Filter valid sources
+                
+                if (sources.length > 0) {
+                    sources.forEach(source => {
+                        const a = document.createElement('a');
+                        a.href = source.uri;
+                        a.textContent = source.title;
+                        a.target = '_blank';
+                        a.rel = 'noopener noreferrer';
+                        a.className = 'block truncate text-blue-600 hover:underline';
+                        sourcesEl.appendChild(a);
+                    });
+                } else {
+                    sourcesEl.textContent = 'No web sources cited.';
+                }
+            } else {
+                sourcesEl.textContent = 'No web sources cited.';
+            }
+        }
+        
+        /**
+         * Utility: Set the loading state of the UI.
+         */
+        function setLoadingState(isLoading) {
+            if (isLoading) {
+                submitText.classList.add('hidden');
+                submitLoader.classList.remove('hidden');
+                submitBtn.disabled = true;
+            } else {
+                submitText.classList.remove('hidden');
+                submitLoader.classList.add('hidden');
+                submitBtn.disabled = false;
+            }
+        }
+
+        /**
+         * Utility: Show an error message.
+         */
+        function showError(message) {
+            errorMessage.textContent = message;
+            errorBox.classList.remove('hidden');
+        }
+
+        /**
+         * Utility: Hide the error message.
+         */
+        function hideError() {
+            errorBox.classList.add('hidden');
+            errorMessage.textContent = '';
+        }
+
+        /**
+         * Utility: A robust fetch wrapper with exponential backoff.
+         */
+        async function fetchWithBackoff(url, payload, retries = 3, delay = 1000) {
+            for (let i = 0; i < retries; i++) {
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        const errorBody = await response.text();
+                        throw new Error(`HTTP error! status: ${response.status}, body: ${errorBody}`);
+                    }
+                    
+                    const data = await response.json();
+                    
+                    // Check for API-level errors in the response
+                    if (data.error) {
+                        throw new Error(`API Error: ${data.error.message}`);
+                    }
+                    if (!data.candidates || data.candidates.length === 0) {
+                        // This can happen with safety settings
+                        throw new Error('No content generated. The prompt may have been blocked.');
+                    }
+
+                    return data; // Success
+
+                } catch (error) {
+                    console.warn(`Attempt ${i + 1} failed: ${error.message}`);
+                    if (i === retries - 1) {
+                        // Last retry failed
+                        throw new Error(`All API attempts failed: ${error.message}`);
+                    }
+                    // Wait before retrying
+                    await new Promise(resolve => setTimeout(resolve, delay * Math.pow(2, i)));
+                }
+            }
+        }
+    </script>
+</body>
+</html>
